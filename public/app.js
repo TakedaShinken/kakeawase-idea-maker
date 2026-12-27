@@ -254,6 +254,10 @@ function updateFilterBadge() {
   }
 }
 
+function pickRandomItem(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
 function animateSlots(slots) {
   const map = {
     word1: els.cardWord1,
@@ -266,6 +270,11 @@ function animateSlots(slots) {
     card.classList.remove('is-rolling');
     void card.offsetWidth;
     card.classList.add('is-rolling');
+    card.addEventListener(
+      'animationend',
+      () => card.classList.remove('is-rolling'),
+      { once: true }
+    );
   }
 }
 
@@ -314,54 +323,82 @@ function renderCombination() {
   }
 }
 
-async function rollCombination(singleSlot = null) {
-  const lockedPayload = {};
-  if (singleSlot) {
-    // Re-roll ONLY singleSlot; keep all other existing slots
-    for (const s of ['word1', 'word2', 'verb']) {
-      if (s !== singleSlot && state.currentCombo[s]) {
-        lockedPayload[s] = state.currentCombo[s];
-      }
+function rollCombination(singleSlot = null) {
+  const bank = state.wordBank;
+  if (!bank) return;
+
+  const keepSlot = (s) => {
+    if (singleSlot) return s !== singleSlot && Boolean(state.currentCombo[s]);
+    return state.locked[s] && Boolean(state.currentCombo[s]);
+  };
+
+  const selectedNounIds = [...state.selectedNounCategories];
+  const allowedNounCats =
+    selectedNounIds.length > 0
+      ? bank.nounCategories.filter((c) => selectedNounIds.includes(c.id) && c.words.length > 0)
+      : bank.nounCategories.filter((c) => c.words.length > 0);
+  const effectiveNounCats = allowedNounCats.length > 0 ? allowedNounCats : bank.nounCategories;
+  const flatNouns = effectiveNounCats.flatMap((c) =>
+    c.words.map((w) => ({ word: w.word, categoryId: c.id, categoryName: c.name }))
+  );
+
+  if (flatNouns.length < 2) {
+    showToast('組み合わせを作るには2つ以上の名詞が必要です', true);
+    return;
+  }
+
+  let word1 = keepSlot('word1') ? state.currentCombo.word1 : null;
+  const keptWord2 = keepSlot('word2') ? state.currentCombo.word2 : null;
+  if (!word1) {
+    const excludedWord = keptWord2?.word || null;
+    const excludedCat = state.crossCategory && effectiveNounCats.length > 1 ? keptWord2?.categoryId : null;
+    let pool = flatNouns.filter(
+      (n) => n.word !== excludedWord && (!excludedCat || n.categoryId !== excludedCat)
+    );
+    if (pool.length === 0) pool = flatNouns.filter((n) => n.word !== excludedWord);
+    word1 = pickRandomItem(pool);
+  }
+
+  let word2 = keptWord2;
+  if (!word2) {
+    let pool = flatNouns.filter((n) => n.word !== word1.word);
+    if (state.crossCategory && effectiveNounCats.length > 1) {
+      const crossPool = pool.filter((n) => n.categoryId !== word1.categoryId);
+      if (crossPool.length > 0) pool = crossPool;
+    }
+    word2 = pickRandomItem(pool);
+  }
+
+  let verb = state.currentCombo.verb;
+  if (state.mode === '2words_verb') {
+    if (!keepSlot('verb') || !verb) {
+      const selectedVerbIds = [...state.selectedVerbCategories];
+      const allowedVerbCats =
+        selectedVerbIds.length > 0
+          ? bank.verbCategories.filter((c) => selectedVerbIds.includes(c.id) && c.words.length > 0)
+          : bank.verbCategories.filter((c) => c.words.length > 0);
+      const effectiveVerbCats = allowedVerbCats.length > 0 ? allowedVerbCats : bank.verbCategories;
+      const flatVerbs = effectiveVerbCats.flatMap((c) =>
+        c.words.map((w) => ({ word: w.word, categoryId: c.id, categoryName: c.name }))
+      );
+      verb = pickRandomItem(flatVerbs);
     }
   } else {
-    for (const s of ['word1', 'word2', 'verb']) {
-      if (state.locked[s] && state.currentCombo[s]) {
-        lockedPayload[s] = state.currentCombo[s];
-      }
-    }
+    verb = null;
   }
 
-  try {
-    const result = await apiFetch('/api/words/roll', {
-      method: 'POST',
-      body: JSON.stringify({
-        mode: state.mode,
-        nounCategories: [...state.selectedNounCategories],
-        verbCategories: [...state.selectedVerbCategories],
-        crossCategory: state.crossCategory,
-        locked: lockedPayload
-      })
-    });
+  const changedSlots = [];
+  if (!keepSlot('word1')) changedSlots.push('word1');
+  if (!keepSlot('word2')) changedSlots.push('word2');
+  if (state.mode === '2words_verb' && !keepSlot('verb')) changedSlots.push('verb');
 
-    const changedSlots = [];
-    if (!lockedPayload.word1) changedSlots.push('word1');
-    if (!lockedPayload.word2) changedSlots.push('word2');
-    if (state.mode === '2words_verb' && !lockedPayload.verb) changedSlots.push('verb');
-
-    state.currentCombo = {
-      word1: result.word1,
-      word2: result.word2,
-      verb: result.verb
-    };
-    if (!singleSlot && result.prompt) {
-      els.brainstormPrompt.textContent = result.prompt;
-    }
-
-    renderCombination();
-    animateSlots(changedSlots);
-  } catch (err) {
-    showToast(err.message, true);
+  state.currentCombo = { word1, word2, verb };
+  if (!singleSlot && bank.prompts?.length) {
+    els.brainstormPrompt.textContent = pickRandomItem(bank.prompts);
   }
+
+  renderCombination();
+  animateSlots(changedSlots);
 }
 
 function cyclePrompt() {
