@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>かけあわせ — ランダム単語アイデアメーカー &amp; アイデアデータベース</title>
+  <meta name="description" content="一見関係のない2つの単語、または2つの単語と1つの動詞を組み合わせて新しい発想を生み出し、アイデアデータベースとして蓄積・管理できるWebアプリ。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;600;700&family=Shippori+Mincho:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">×</span>
+        <div class="brand-text">
+          <span class="brand-name">かけあわせ</span>
+          <span class="brand-sub">Idea Maker &amp; Archive</span>
+        </div>
+      </div>
+
+      <nav class="primary-nav" aria-label="メインナビゲーション">
+        <button type="button" id="nav-ideate" class="nav-tab is-active" data-view="ideate">
+          発想する
+        </button>
+        <button type="button" id="nav-database" class="nav-tab" data-view="database">
+          アイデアDB
+          <span id="nav-idea-count" class="nav-count">0</span>
+        </button>
+        <button type="button" id="nav-dictionary" class="nav-tab" data-view="dictionary">
+          単語帳
+          <span id="nav-word-count" class="nav-count">...</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main-shell">
+    <!-- ==================== VIEW 1: IDEATE ==================== -->
+    <section id="view-ideate" class="view is-active" aria-labelledby="ideate-heading">
+      <div class="ideate-intro">
+        <div>
+          <h1 id="ideate-heading" class="page-title">思いがけない組み合わせから、次のアイデアを。</h1>
+          <p class="page-lead">
+            <span id="intro-stats-text">30分野の名詞と10分野の動詞</span>からランダムにかけあわせ、ひらめきをそのままデータベースに蓄積します。
+          </p>
+        </div>
+        <div class="shortcut-hint" aria-hidden="true">
+          <kbd>Space</kbd> でシャッフル
+        </div>
+      </div>
+
+      <!-- Mode & Filter Controls -->
+      <div class="controls-bar">
+        <div class="segmented-control" role="group" aria-label="組み合わせモード">
+          <button type="button" id="mode-2words" class="segment-btn is-active" data-mode="2words">
+            2つの単語
+          </button>
+          <button type="button" id="mode-2words-verb" class="segment-btn" data-mode="2words_verb">
+            2つの単語 ＋ 動詞
+          </button>
+        </div>
+
+        <div class="controls-right">
+          <label class="toggle-chip" for="toggle-cross-category" title="オンにすると、単語1と単語2が必ず異なる分野から選ばれます">
+            <input type="checkbox" id="toggle-cross-category" checked />
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span>異分野ミックス</span>
+          </label>
+
+          <button type="button" id="btn-toggle-filters" class="btn-outline btn-sm" aria-expanded="false" aria-controls="category-filter-drawer">
+            分野を絞り込む
+            <span id="filter-badge" class="inline-badge">全分野</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Expandable Category Filter Drawer -->
+      <div id="category-filter-drawer" class="filter-drawer" hidden>
+        <div class="filter-drawer-section">
+          <div class="filter-drawer-header">
+            <span class="filter-drawer-title">名詞の分野（未選択＝すべて対象）</span>
+            <div class="filter-drawer-actions">
+              <button type="button" id="btn-clear-noun-filter" class="btn-text">選択をクリア（全分野）</button>
+            </div>
+          </div>
+          <div id="noun-filter-pills" class="category-pills"></div>
+        </div>
+
+        <div id="verb-filter-section" class="filter-drawer-section" hidden>
+          <div class="filter-drawer-header">
+            <span class="filter-drawer-title">動詞の分野（未選択＝すべて対象）</span>
+            <div class="filter-drawer-actions">
+              <button type="button" id="btn-clear-verb-filter" class="btn-text">選択をクリア（全分野）</button>
+            </div>
+          </div>
+          <div id="verb-filter-pills" class="category-pills"></div>
+        </div>
+      </div>
+
+      <!-- Combination Stage -->
+      <div class="stage-surface">
+        <div id="word-stage" class="word-stage mode-2words">
+          <!-- Word 1 Card -->
+          <article class="word-card" id="card-word1" data-slot="word1">
+            <div class="word-card-top">
+              <span class="slot-label">単語 1</span>
+              <span id="word1-category" class="word-category">読み込み中</span>
+            </div>
+            <div class="word-card-body">
+              <p id="word1-text" class="word-value">---</p>
+            </div>
+            <div class="word-card-actions">
+              <button type="button" id="btn-lock-word1" class="icon-action" data-lock="word1" aria-pressed="false" title="この単語を固定する">
+                <span class="action-icon" aria-hidden="true">🔓</span>
+                <span class="action-text">固定</span>
+              </button>
+              <button type="button" id="btn-reroll-word1" class="icon-action" data-reroll="word1" title="単語1だけ引き直す">
+                <span class="action-icon" aria-hidden="true">↻</span>
+                <span class="action-text">引き直す</span>
+              </button>
+            </div>
+          </article>
+
+          <div class="stage-operator" aria-hidden="true">×</div>
+
+          <!-- Word 2 Card -->
+          <article class="word-card" id="card-word2" data-slot="word2">
+            <div class="word-card-top">
+              <span class="slot-label">単語 2</span>
+              <span id="word2-category" class="word-category">読み込み中</span>
+            </div>
+            <div class="word-card-body">
+              <p id="word2-text" class="word-value">---</p>
+            </div>
+            <div class="word-card-actions">
+              <button type="button" id="btn-lock-word2" class="icon-action" data-lock="word2" aria-pressed="false" title="この単語を固定する">
+                <span class="action-icon" aria-hidden="true">🔓</span>
+                <span class="action-text">固定</span>
+              </button>
+              <button type="button" id="btn-reroll-word2" class="icon-action" data-reroll="word2" title="単語2だけ引き直す">
+                <span class="action-icon" aria-hidden="true">↻</span>
+                <span class="action-text">引き直す</span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Optional Verb Connector & Card -->
+          <div id="verb-operator" class="stage-operator stage-operator-verb" aria-hidden="true" hidden>を</div>
+
+          <article class="word-card word-card-verb" id="card-verb" data-slot="verb" hidden>
+            <div class="word-card-top">
+              <span class="slot-label slot-label-verb">動詞</span>
+              <span id="verb-category" class="word-category">読み込み中</span>
+            </div>
+            <div class="word-card-body">
+              <p id="verb-text" class="word-value">---</p>
+            </div>
+            <div class="word-card-actions">
+              <button type="button" id="btn-lock-verb" class="icon-action" data-lock="verb" aria-pressed="false" title="この動詞を固定する">
+                <span class="action-icon" aria-hidden="true">🔓</span>
+                <span class="action-text">固定</span>
+              </button>
+              <button type="button" id="btn-reroll-verb" class="icon-action" data-reroll="verb" title="動詞だけ引き直す">
+                <span class="action-icon" aria-hidden="true">↻</span>
+                <span class="action-text">引き直す</span>
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <div class="stage-controls">
+          <button type="button" id="btn-roll" class="btn-primary btn-roll">
+            <span>新しい組み合わせを引く</span>
+            <kbd class="btn-kbd">Space</kbd>
+          </button>
+
+          <button type="button" id="btn-next-prompt" class="btn-ghost btn-sm">
+            発想の切り口を変える
+          </button>
+        </div>
+
+        <div class="prompt-strip" id="prompt-strip">
+          <span class="prompt-tag">発想ヒント</span>
+          <p id="brainstorm-prompt" class="prompt-text">読み込み中...</p>
+        </div>
+      </div>
+
+      <!-- Idea Capture Form -->
+      <section class="capture-card" aria-labelledby="capture-heading">
+        <div class="capture-header">
+          <div>
+            <h2 id="capture-heading" class="section-title">この組み合わせから浮かんだアイデアを記録</h2>
+            <p id="capture-combo-preview" class="combo-summary">--- × ---</p>
+          </div>
+          <button type="button" id="btn-favorite-draft" class="favorite-toggle" aria-pressed="false" title="お気に入りに登録">
+            ☆ お気に入り
+          </button>
+        </div>
+
+        <form id="idea-form" class="idea-form">
+          <div class="form-group">
+            <label for="idea-title" class="form-label">アイデアのタイトル <span class="required-mark">必須</span></label>
+            <input
+              type="text"
+              id="idea-title"
+              class="form-input"
+              placeholder="例：銭湯の待ち時間を音声交換に変える『湯けむりポッドキャスト』"
+              maxlength="120"
+              required
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="idea-description" class="form-label">どんなことができる？・詳細メモ</label>
+            <textarea
+              id="idea-description"
+              class="form-textarea"
+              rows="4"
+              placeholder="誰のどんな課題を解決する？どんな体験になる？思いついたまま自由に書き留めましょう。"
+            ></textarea>
+          </div>
+
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label for="idea-tags" class="form-label">タグ（カンマ・スペース区切り）</label>
+              <input
+                type="text"
+                id="idea-tags"
+                class="form-input"
+                placeholder="アプリ, 日常, サービス"
+              />
+              <div class="quick-tags" aria-label="よく使うタグ候補">
+                <button type="button" class="quick-tag" data-tag="アプリ">+ アプリ</button>
+                <button type="button" class="quick-tag" data-tag="サービス">+ サービス</button>
+                <button type="button" class="quick-tag" data-tag="プロダクト">+ プロダクト</button>
+                <button type="button" class="quick-tag" data-tag="イベント">+ イベント</button>
+                <button type="button" class="quick-tag" data-tag="遊び">+ 遊び</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="idea-status" class="form-label">ステータス</label>
+              <select id="idea-status" class="form-select">
+                <option value="spark">ひらめき</option>
+                <option value="warming">温め中</option>
+                <option value="build">具体化したい</option>
+                <option value="done">実現済み</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <span class="form-label">ワクワク度</span>
+              <div id="draft-rating" class="star-rating" role="radiogroup" aria-label="ワクワク度">
+                <button type="button" class="star-btn is-filled" data-rating="1" aria-label="1点">★</button>
+                <button type="button" class="star-btn is-filled" data-rating="2" aria-label="2点">★</button>
+                <button type="button" class="star-btn is-filled" data-rating="3" aria-label="3点">★</button>
+                <button type="button" class="star-btn" data-rating="4" aria-label="4点">★</button>
+                <button type="button" class="star-btn" data-rating="5" aria-label="5点">★</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="btn-save-idea" class="btn-primary">
+              アイデアDBに保存する
+            </button>
+            <button type="button" id="btn-save-and-roll" class="btn-secondary">
+              保存して次の組み合わせを引く
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Recent Ideas Preview -->
+      <section class="recent-section" id="recent-section" hidden>
+        <div class="recent-header">
+          <h2 class="section-title">最近のひらめき</h2>
+          <button type="button" id="btn-goto-db" class="btn-text">アイデアDBをすべて見る →</button>
+        </div>
+        <div id="recent-ideas-list" class="recent-grid"></div>
+      </section>
+    </section>
+
+    <!-- ==================== VIEW 2: DATABASE ==================== -->
+    <section id="view-database" class="view" aria-labelledby="db-heading">
+      <div class="view-header">
+        <div>
+          <h1 id="db-heading" class="page-title">アイデアデータベース</h1>
+          <p class="page-lead">これまでに蓄積した発想を検索・整理し、育てていきましょう。</p>
+        </div>
+        <div class="header-actions">
+          <a href="/api/ideas/export?format=csv" class="btn-outline btn-sm" download>CSV出力</a>
+          <a href="/api/ideas/export?format=json" class="btn-outline btn-sm" download>JSON出力</a>
+          <label class="btn-outline btn-sm import-label" for="import-json-input">
+            JSON読込
+            <input type="file" id="import-json-input" accept=".json,application/json" hidden />
+          </label>
+        </div>
+      </div>
+
+      <!-- Status Summary Filter Bar -->
+      <div class="status-tabs" id="db-status-tabs">
+        <button type="button" class="status-tab is-active" data-status="">すべて <span id="stat-all">0</span></button>
+        <button type="button" class="status-tab" data-status="spark">ひらめき <span id="stat-spark">0</span></button>
+        <button type="button" class="status-tab" data-status="warming">温め中 <span id="stat-warming">0</span></button>
+        <button type="button" class="status-tab" data-status="build">具体化したい <span id="stat-build">0</span></button>
+        <button type="button" class="status-tab" data-status="done">実現済み <span id="stat-done">0</span></button>
+        <button type="button" id="db-fav-filter" class="status-tab status-tab-fav" aria-pressed="false">★ お気に入り <span id="stat-fav">0</span></button>
+      </div>
+
+      <!-- Search & Sort Controls -->
+      <div class="db-toolbar">
+        <input
+          type="search"
+          id="db-search"
+          class="form-input db-search-input"
+          placeholder="タイトル・メモ・単語・タグで検索..."
+          aria-label="アイデアを検索"
+        />
+        <select id="db-mode-filter" class="form-select db-select" aria-label="モードで絞り込み">
+          <option value="">すべてのモード</option>
+          <option value="2words">2つの単語</option>
+          <option value="2words_verb">2つの単語＋動詞</option>
+        </select>
+        <select id="db-sort" class="form-select db-select" aria-label="並び替え">
+          <option value="newest">新しい順</option>
+          <option value="oldest">古い順</option>
+          <option value="rating">ワクワク度が高い順</option>
+          <option value="updated">更新が新しい順</option>
+        </select>
+      </div>
+
+      <!-- Tag Filter Row -->
+      <div id="db-tag-bar" class="tag-filter-bar" hidden></div>
+
+      <!-- Ideas List -->
+      <div id="ideas-grid" class="ideas-grid"></div>
+      <div id="ideas-empty" class="empty-state" hidden>
+        <p class="empty-title">まだアイデアが登録されていません</p>
+        <p class="empty-desc">「発想する」タブでランダムな単語を引き、最初のアイデアを記録してみましょう。</p>
+        <button type="button" id="btn-empty-ideate" class="btn-primary">発想をはじめる</button>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: WORD DICTIONARY ==================== -->
+    <section id="view-dictionary" class="view" aria-labelledby="dict-heading">
+      <div class="view-header">
+        <div>
+          <h1 id="dict-heading" class="page-title">単語帳・カスタム辞書</h1>
+          <p class="page-lead">幅広いジャンルの内蔵辞書に加えて、自分だけの専門用語や好きな言葉を追加できます。</p>
+        </div>
+      </div>
+
+      <div class="dict-stats-strip" id="dict-stats-strip">
+        <div class="metric-item">
+          <span class="metric-label">名詞</span>
+          <strong id="metric-nouns" class="metric-value">-</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">動詞</span>
+          <strong id="metric-verbs" class="metric-value">-</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">総分野数</span>
+          <strong id="metric-categories" class="metric-value">-</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">2語＋動詞の組み合わせ</span>
+          <strong id="metric-combos" class="metric-value">-</strong>
+        </div>
+      </div>
+
+      <!-- Add Custom Word Form -->
+      <form id="custom-word-form" class="custom-word-card">
+        <h2 class="section-title">オリジナル単語を追加</h2>
+        <div class="custom-word-grid">
+          <select id="cw-kind" class="form-select" aria-label="品詞">
+            <option value="noun">名詞</option>
+            <option value="verb">動詞</option>
+          </select>
+          <input
+            type="text"
+            id="cw-word"
+            class="form-input"
+            placeholder="追加したい言葉（例：量子コンピュータ / 折りたたむ）"
+            maxlength="40"
+            required
+          />
+          <select id="cw-category" class="form-select" aria-label="カテゴリ"></select>
+          <button type="submit" id="btn-add-word" class="btn-primary">辞書に追加</button>
+        </div>
+      </form>
+
+      <div class="dict-controls">
+        <div class="segmented-control" role="group" aria-label="辞書の表示切替">
+          <button type="button" id="dict-tab-noun" class="segment-btn is-active" data-dict-kind="noun">
+            名詞一覧
+          </button>
+          <button type="button" id="dict-tab-verb" class="segment-btn" data-dict-kind="verb">
+            動詞一覧
+          </button>
+        </div>
+        <input
+          type="search"
+          id="dict-search"
+          class="form-input dict-search-input"
+          placeholder="単語や分野名で絞り込み..."
+          aria-label="単語帳を検索"
+        />
+      </div>
+
+      <div id="dict-categories-list" class="dict-categories-list"></div>
+    </section>
+  </main>
+
+  <!-- Edit Idea Modal -->
+  <div id="edit-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="edit-modal-title" class="section-title">アイデアを編集</h2>
+          <p id="edit-combo-label" class="combo-summary"></p>
+        </div>
+        <button type="button" id="btn-close-modal" class="modal-close" aria-label="閉じる">×</button>
+      </div>
+      <form id="edit-idea-form" class="idea-form">
+        <input type="hidden" id="edit-idea-id" />
+        <div class="form-group">
+          <label for="edit-title" class="form-label">タイトル</label>
+          <input type="text" id="edit-title" class="form-input" maxlength="120" required />
+        </div>
+        <div class="form-group">
+          <label for="edit-description" class="form-label">詳細メモ</label>
+          <textarea id="edit-description" class="form-textarea" rows="5"></textarea>
+        </div>
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label for="edit-tags" class="form-label">タグ</label>
+            <input type="text" id="edit-tags" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label for="edit-status" class="form-label">ステータス</label>
+            <select id="edit-status" class="form-select">
+              <option value="spark">ひらめき</option>
+              <option value="warming">温め中</option>
+              <option value="build">具体化したい</option>
+              <option value="done">実現済み</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="edit-rating" class="form-label">ワクワク度</label>
+            <select id="edit-rating" class="form-select">
+              <option value="5">★★★★★ (5)</option>
+              <option value="4">★★★★☆ (4)</option>
+              <option value="3">★★★☆☆ (3)</option>
+              <option value="2">★★☆☆☆ (2)</option>
+              <option value="1">★☆☆☆☆ (1)</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btn-cancel-modal" class="btn-outline">キャンセル</button>
+          <button type="submit" class="btn-primary">変更を保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>かけあわせ — ランダム単語アイデアメーカー</span>
+      <span id="footer-db-badge" class="footer-meta">Storage: 接続中</span>
+    </div>
+  </footer>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
