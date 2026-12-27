@@ -1,5 +1,7 @@
 # かけあわせ — アイデアメーカー & アイデアデータベース
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/TakedaShinken/kakeawase-idea-maker)
+
 一見関係のない **2つの単語**、または **2つの単語＋1つの動詞** をランダムに組み合わせて新しい発想を生み出し、そのままアイデアデータベースとして蓄積・整理できる Web アプリケーションです。Render でのリリースに最適化されています。
 
 ## 主な機能
