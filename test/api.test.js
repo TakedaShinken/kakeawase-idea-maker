@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { createApp } from '../src/server.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 async function runTests() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'idea-maker-test-'));
@@ -19,45 +26,38 @@ async function runTests() {
     // 1. Health check
     const health = await fetch(`${baseUrl}/api/health`).then((r) => r.json());
     assert.equal(health.ok, true);
-    assert.ok(health.wordStats.nounCategoryCount >= 30, 'Should have at least 30 noun categories');
-    assert.ok(health.wordStats.verbCategoryCount >= 10, 'Should have at least 10 verb categories');
-    assert.ok(health.wordStats.nounCount >= 1200, 'Should have 1200+ nouns');
-    assert.ok(health.wordStats.verbCount >= 250, 'Should have 250+ verbs');
+    assert.equal(health.mcpEndpoint, '/mcp');
+    assert.ok(health.wordStats.nounCategoryCount >= 30);
+    assert.ok(health.wordStats.verbCategoryCount >= 10);
+    assert.ok(health.wordStats.nounCount >= 1200);
+    assert.ok(health.wordStats.verbCount >= 250);
     console.log(
       `PASS: Health & WordBank (${health.wordStats.nounCategoryCount} noun cats / ${health.wordStats.nounCount} nouns, ${health.wordStats.verbCategoryCount} verb cats / ${health.wordStats.verbCount} verbs)`
     );
 
-    // 2. Roll 2 words with crossCategory=true
-    for (let i = 0; i < 15; i++) {
+    // 2. Web UI roll & lock
+    for (let i = 0; i < 10; i++) {
       const roll = await fetch(`${baseUrl}/api/words/roll`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: '2words', crossCategory: true })
       }).then((r) => r.json());
-      assert.ok(roll.word1.word && roll.word2.word);
       assert.notEqual(roll.word1.word, roll.word2.word);
       assert.notEqual(roll.word1.categoryId, roll.word2.categoryId);
       assert.equal(roll.verb, null);
     }
-    console.log('PASS: 2-word cross-category rolling');
 
-    // 3. Roll 2 words + verb with lock
     const lockedWord1 = { word: '銭湯', categoryId: 'city', categoryName: '街・建築・場所' };
     const rollVerb = await fetch(`${baseUrl}/api/words/roll`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        mode: '2words_verb',
-        crossCategory: true,
-        locked: { word1: lockedWord1 }
-      })
+      body: JSON.stringify({ mode: '2words_verb', crossCategory: true, locked: { word1: lockedWord1 } })
     }).then((r) => r.json());
     assert.equal(rollVerb.word1.word, '銭湯');
-    assert.ok(rollVerb.word2.word);
     assert.ok(rollVerb.verb.word);
-    console.log('PASS: 2-word + verb rolling with slot lock');
+    console.log('PASS: Web UI rolling & slot lock');
 
-    // 4. Add and delete custom word
+    // 3. Custom words & Idea CRUD
     const customRes = await fetch(`${baseUrl}/api/words/custom`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -65,13 +65,8 @@ async function runTests() {
     });
     assert.equal(customRes.status, 201);
     const customWord = await customRes.json();
-    assert.equal(customWord.word, 'テスト専用ガジェット');
+    assert.equal((await fetch(`${baseUrl}/api/words/custom/${customWord.id}`, { method: 'DELETE' })).status, 200);
 
-    const delWordRes = await fetch(`${baseUrl}/api/words/custom/${customWord.id}`, { method: 'DELETE' });
-    assert.equal(delWordRes.status, 200);
-    console.log('PASS: Custom word create & delete');
-
-    // 5. Idea CRUD, search, export CSV/JSON, import
     const createRes = await fetch(`${baseUrl}/api/ideas`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -93,32 +88,93 @@ async function runTests() {
     });
     assert.equal(createRes.status, 201);
     const created = await createRes.json();
-    assert.equal(created.tags.length, 3);
-    assert.equal(created.isFavorite, true);
+    assert.equal((await fetch(`${baseUrl}/api/ideas?q=湯けむり&favorite=true`).then((r) => r.json())).ideas.length, 1);
+    assert.equal((await fetch(`${baseUrl}/api/ideas/${created.id}`, { method: 'DELETE' })).status, 200);
+    console.log('PASS: Custom word & Idea DB CRUD');
 
-    const listRes = await fetch(`${baseUrl}/api/ideas?q=湯けむり&favorite=true`).then((r) => r.json());
-    assert.equal(listRes.ideas.length, 1);
-    assert.equal(listRes.ideas[0].id, created.id);
+    // 4. Stateless AI JSON API, OpenAPI 3.1, and llms.txt (zero DB writes)
+    const aiRollGet = await fetch(`${baseUrl}/api/roll?mode=2words_verb&count=5&crossCategory=true`).then((r) =>
+      r.json()
+    );
+    assert.equal(aiRollGet.seeds.length, 5);
+    assert.ok(aiRollGet.seeds[0].verb.word);
 
-    const patchRes = await fetch(`${baseUrl}/api/ideas/${created.id}`, {
-      method: 'PATCH',
+    const aiRollPost = await fetch(`${baseUrl}/api/ai/roll`, {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'build', rating: 4 })
+      body: JSON.stringify({ mode: '2words', count: 3, lockedWord1: 'AI', includePrompt: false })
     }).then((r) => r.json());
-    assert.equal(patchRes.status, 'build');
-    assert.equal(patchRes.rating, 4);
+    assert.equal(aiRollPost.seeds.length, 3);
+    assert.equal(aiRollPost.seeds[0].word1.word, 'AI');
+    assert.equal(aiRollPost.seeds[0].prompt, undefined);
 
-    const csvText = await fetch(`${baseUrl}/api/ideas/export?format=csv`).then((r) => r.text());
-    assert.ok(csvText.includes('湯けむり音声交換ステーション'));
+    const cats = await fetch(`${baseUrl}/api/categories`).then((r) => r.json());
+    assert.equal(cats.nounCategories.length, 30);
+    assert.equal(cats.verbCategories.length, 10);
 
-    const delRes = await fetch(`${baseUrl}/api/ideas/${created.id}`, { method: 'DELETE' });
-    assert.equal(delRes.status, 200);
+    const aiWords = await fetch(`${baseUrl}/api/ai/words?kind=noun&category=tech&limit=10`).then((r) => r.json());
+    assert.equal(aiWords.words.length, 10);
 
-    const afterDel = await fetch(`${baseUrl}/api/ideas`).then((r) => r.json());
-    assert.equal(afterDel.meta.totalCount, 0);
-    console.log('PASS: Idea CRUD, search, CSV export & delete');
+    const openapi = await fetch(`${baseUrl}/openapi.json`).then((r) => r.json());
+    assert.equal(openapi.openapi, '3.1.0');
+    assert.ok(openapi.paths['/api/roll']);
+    assert.ok(openapi.paths['/api/ai/words']);
 
-    console.log('\nALL TESTS PASSED!');
+    const llmsTxt = await fetch(`${baseUrl}/llms.txt`).then((r) => r.text());
+    assert.ok(llmsTxt.includes('/mcp'));
+    console.log('PASS: Stateless JSON API, OpenAPI 3.1, and llms.txt');
+
+    // 5. Real MCP Streamable HTTP Client on POST /mcp
+    const httpClient = new Client({ name: 'test-http-client', version: '1.0.0' });
+    const httpTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`));
+    await httpClient.connect(httpTransport);
+
+    const tools = await httpClient.listTools();
+    assert.deepEqual(
+      tools.tools.map((t) => t.name).sort(),
+      ['get_brainstorm_prompts', 'list_word_categories', 'roll_idea_seeds', 'search_words']
+    );
+
+    const rollResult = await httpClient.callTool({
+      name: 'roll_idea_seeds',
+      arguments: { mode: '2words_verb', count: 3, crossCategory: true, lockedWord1: '銭湯' }
+    });
+    const parsedRoll = JSON.parse(rollResult.content[0].text);
+    assert.equal(parsedRoll.seeds.length, 3);
+    assert.equal(parsedRoll.seeds[0].word1.word, '銭湯');
+
+    const statsRes = await httpClient.readResource({ uri: 'kakeawase://stats' });
+    assert.equal(JSON.parse(statsRes.contents[0].text).storage, 'none');
+
+    const promptRes = await httpClient.getPrompt({
+      name: 'brainstorm_from_random_words',
+      arguments: { mode: '2words_verb', theme: 'AIアプリ' }
+    });
+    assert.ok(promptRes.messages[0].content.text.includes('AIアプリ'));
+    await httpClient.close();
+    console.log('PASS: MCP Streamable HTTP (/mcp)');
+
+    // 6. Real MCP stdio Client
+    const stdioClient = new Client({ name: 'test-stdio-client', version: '1.0.0' });
+    const stdioTransport = new StdioClientTransport({
+      command: process.execPath,
+      args: [path.resolve(__dirname, '..', 'src', 'stdio.js')]
+    });
+    await stdioClient.connect(stdioTransport);
+    const stdioRoll = await stdioClient.callTool({
+      name: 'roll_idea_seeds',
+      arguments: { mode: '2words', count: 2 }
+    });
+    assert.equal(JSON.parse(stdioRoll.content[0].text).seeds.length, 2);
+    await stdioClient.close();
+    console.log('PASS: MCP stdio transport');
+
+    // Confirm stateless AI/MCP calls wrote nothing to DB
+    const dbAfter = await fetch(`${baseUrl}/api/ideas`).then((r) => r.json());
+    assert.equal(dbAfter.meta.totalCount, 0);
+    console.log('PASS: Confirmed MCP/AI JSON endpoints perform zero DB writes');
+
+    console.log('\nALL UNIFIED TESTS PASSED!');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await db.close();

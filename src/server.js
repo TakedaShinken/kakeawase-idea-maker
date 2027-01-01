@@ -1,12 +1,22 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createDatabase } from './db.js';
 import {
   BUILTIN_NOUN_CATEGORIES,
   BUILTIN_VERB_CATEGORIES,
   BRAINSTORM_PROMPTS
 } from './wordBank.js';
+import {
+  getStats as getStatelessStats,
+  listCategories,
+  searchWords,
+  getPrompts,
+  rollIdeaSeeds
+} from './engine.js';
+import { createKakeawaseMcpServer } from './mcp.js';
+import { buildOpenApiSpec } from './openapi.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -81,12 +91,66 @@ function csvEscape(val) {
   return str;
 }
 
+function getBaseUrl(req) {
+  const proto = req.get('x-forwarded-proto') || req.protocol || 'http';
+  const host = req.get('x-forwarded-host') || req.get('host') || 'localhost:3000';
+  return `${proto}://${host}`;
+}
+
+function buildLlmsTxt(baseUrl) {
+  const stats = getStatelessStats();
+  return [
+    '# かけあわせ Idea Maker — MCP & Stateless JSON API',
+    '',
+    `Stateless Japanese random word combination generator (${stats.nounCount} nouns in ${stats.nounCategoryCount} categories, ${stats.verbCount} verbs in ${stats.verbCategoryCount} categories). MCP & AI JSON endpoints are completely stateless and do not save to any database.`,
+    '',
+    '## Remote MCP Endpoint (Streamable HTTP, No DB)',
+    `- URL: ${baseUrl}/mcp`,
+    '- Tools: roll_idea_seeds, list_word_categories, search_words, get_brainstorm_prompts',
+    '- Resources: kakeawase://stats, kakeawase://categories',
+    '- Prompt: brainstorm_from_random_words',
+    '',
+    '## Stateless JSON REST Endpoints (No DB)',
+    `- GET/POST ${baseUrl}/api/roll?mode=2words_verb&count=3&crossCategory=true`,
+    `- GET ${baseUrl}/api/categories`,
+    `- GET ${baseUrl}/api/ai/words?kind=noun&category=tech&limit=30`,
+    `- GET ${baseUrl}/api/prompts?random=true&count=3`,
+    `- GET ${baseUrl}/openapi.json`,
+    `- GET ${baseUrl}/api/health`
+  ].join('\n');
+}
+
 export async function createApp(options = {}) {
   const db = options.db || (await createDatabase(options.dbOptions));
   const app = express();
 
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
+
+  // Open CORS for AI agents, MCP clients, and external JSON consumers
+  app.use((req, res, next) => {
+    const p = req.path;
+    if (
+      p === '/mcp' ||
+      p === '/openapi.json' ||
+      p === '/llms.txt' ||
+      p === '/api/roll' ||
+      p === '/api/categories' ||
+      p === '/api/prompts' ||
+      p === '/api/health' ||
+      p.startsWith('/api/ai/')
+    ) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Mcp-Session-Id, Last-Event-ID');
+      res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
+      if (req.method === 'OPTIONS') {
+        return res.status(204).end();
+      }
+    }
+    next();
+  });
 
   app.get('/api/health', async (_req, res) => {
     try {
@@ -96,6 +160,8 @@ export async function createApp(options = {}) {
         ok: true,
         driver: db.driver,
         ideaCount: ideas.length,
+        mcpEndpoint: '/mcp',
+        statelessJsonEndpoints: ['/api/roll', '/api/categories', '/api/ai/words', '/api/prompts', '/openapi.json', '/llms.txt'],
         wordStats: bank.stats
       });
     } catch (err) {
@@ -408,6 +474,126 @@ export async function createApp(options = {}) {
     } catch (err) {
       res.status(500).json({ error: 'アイデアの削除に失敗しました', detail: err.message });
     }
+  });
+
+  // ============================================================================
+  // Stateless AI / MCP Endpoints (Zero DB reads/writes)
+  // ============================================================================
+
+  app.get('/llms.txt', (req, res) => {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send(buildLlmsTxt(getBaseUrl(req)));
+  });
+
+  app.get('/openapi.json', (req, res) => {
+    res.json(buildOpenApiSpec(getBaseUrl(req)));
+  });
+
+  const handleStatelessRollGet = (req, res) => {
+    res.json(
+      rollIdeaSeeds({
+        mode: req.query.mode,
+        count: req.query.count,
+        crossCategory: req.query.crossCategory,
+        nounCategories: req.query.nounCategories,
+        verbCategories: req.query.verbCategories,
+        lockedWord1: req.query.lockedWord1,
+        lockedWord2: req.query.lockedWord2,
+        lockedVerb: req.query.lockedVerb,
+        includePrompt: req.query.includePrompt
+      })
+    );
+  };
+
+  const handleStatelessRollPost = (req, res) => {
+    res.json(rollIdeaSeeds(req.body || {}));
+  };
+
+  app.get('/api/roll', handleStatelessRollGet);
+  app.post('/api/roll', handleStatelessRollPost);
+  app.get('/api/ai/roll', handleStatelessRollGet);
+  app.post('/api/ai/roll', handleStatelessRollPost);
+
+  const handleStatelessCategories = (req, res) => {
+    const kind = ['all', 'noun', 'verb'].includes(req.query.kind) ? req.query.kind : 'all';
+    res.json(listCategories({ kind }));
+  };
+
+  app.get('/api/categories', handleStatelessCategories);
+  app.get('/api/ai/categories', handleStatelessCategories);
+
+  app.get('/api/ai/words', (req, res) => {
+    const kind = ['all', 'noun', 'verb'].includes(req.query.kind) ? req.query.kind : 'all';
+    res.json(
+      searchWords({
+        kind,
+        category: req.query.category,
+        q: req.query.q,
+        limit: req.query.limit,
+        offset: req.query.offset
+      })
+    );
+  });
+
+  const handleStatelessPrompts = (req, res) => {
+    res.json(
+      getPrompts({
+        random: req.query.random === 'true' || req.query.random === '1',
+        count: req.query.count
+      })
+    );
+  };
+
+  app.get('/api/prompts', handleStatelessPrompts);
+  app.get('/api/ai/prompts', handleStatelessPrompts);
+
+  // Stateless Streamable HTTP MCP Endpoint (zero DB, zero session state)
+  app.post('/mcp', async (req, res) => {
+    const server = createKakeawaseMcpServer();
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true
+    });
+
+    res.on('close', () => {
+      transport.close().catch(() => {});
+      server.close().catch(() => {});
+    });
+
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res, req.body);
+    } catch (err) {
+      if (!res.headersSent) {
+        res.status(500).json({
+          jsonrpc: '2.0',
+          error: { code: -32603, message: 'Internal server error', data: err.message },
+          id: null
+        });
+      }
+    }
+  });
+
+  app.get('/mcp', (_req, res) => {
+    res.status(405).json({
+      jsonrpc: '2.0',
+      error: {
+        code: -32000,
+        message: 'Method not allowed. This stateless MCP server accepts POST /mcp requests.'
+      },
+      id: null
+    });
+  });
+
+  app.delete('/mcp', (_req, res) => {
+    res.status(405).json({
+      jsonrpc: '2.0',
+      error: {
+        code: -32000,
+        message: 'Method not allowed. Stateless MCP server has no persistent sessions to terminate.'
+      },
+      id: null
+    });
   });
 
   app.use(express.static(PUBLIC_DIR));

@@ -33,6 +33,9 @@
           単語帳
           <span id="nav-word-count" class="nav-count">...</span>
         </button>
+        <button type="button" id="nav-ai" class="nav-tab" data-view="ai">
+          AI・MCP
+        </button>
       </nav>
     </div>
   </header>
@@ -413,6 +416,91 @@
       </div>
 
       <div id="dict-categories-list" class="dict-categories-list"></div>
+    </section>
+
+    <!-- ==================== VIEW 4: AI / MCP ==================== -->
+    <section id="view-ai" class="view" aria-labelledby="ai-heading">
+      <div class="view-header">
+        <div>
+          <h1 id="ai-heading" class="page-title">AI 連携（MCP サーバー &amp; JSON API）</h1>
+          <p class="page-lead">
+            AIエージェントやLLMからそのまま呼び出せる<strong>ステートレス（DB保存なし・認証不要）</strong>の MCP ＆ JSON エンドポイントです。
+          </p>
+        </div>
+      </div>
+
+      <div class="ai-grid">
+        <article class="ai-card">
+          <div class="ai-card-header">
+            <h2 class="section-title">リモート MCP 接続（Streamable HTTP）</h2>
+            <button type="button" id="btn-copy-mcp-config" class="btn-outline btn-sm">設定JSONをコピー</button>
+          </div>
+          <p class="ai-desc">
+            Claude・Cursor・Antigravity などの MCP クライアントに以下の設定を追加すると、AIが自律的に単語を抽選してブレストできます（DBへの書き込みは行いません）。
+          </p>
+          <div class="endpoint-row">
+            <code id="ai-mcp-url" class="endpoint-code">/mcp</code>
+            <button type="button" id="btn-copy-mcp-url" class="btn-ghost btn-sm">URLコピー</button>
+          </div>
+          <pre id="ai-mcp-config" class="code-block"></pre>
+          <ul class="ai-list">
+            <li><strong>Tools:</strong> <code>roll_idea_seeds</code>, <code>list_word_categories</code>, <code>search_words</code>, <code>get_brainstorm_prompts</code></li>
+            <li><strong>Resources:</strong> <code>kakeawase://stats</code>, <code>kakeawase://categories</code></li>
+            <li><strong>Prompt:</strong> <code>brainstorm_from_random_words</code></li>
+          </ul>
+        </article>
+
+        <article class="ai-card">
+          <div class="ai-card-header">
+            <h2 class="section-title">ライブ JSON API テスト（<code>GET /api/roll</code>）</h2>
+            <button type="button" id="btn-copy-ai-json" class="btn-outline btn-sm">JSONをコピー</button>
+          </div>
+          <div class="ai-tester-controls">
+            <select id="ai-roll-mode" class="form-select" aria-label="テストモード">
+              <option value="2words">2つの単語 (2words)</option>
+              <option value="2words_verb" selected>2つの単語＋動詞 (2words_verb)</option>
+            </select>
+            <select id="ai-roll-count" class="form-select" aria-label="取得件数">
+              <option value="1">1件</option>
+              <option value="3" selected>3件</option>
+              <option value="5">5件</option>
+            </select>
+            <input type="text" id="ai-locked-word" class="form-input" placeholder="単語1を固定（任意）" />
+            <button type="button" id="btn-ai-roll" class="btn-primary btn-sm">JSONを取得</button>
+          </div>
+          <pre id="ai-json-output" class="code-block code-block-tall">読み込み中...</pre>
+        </article>
+      </div>
+
+      <article class="ai-card ai-links-card">
+        <h2 class="section-title">ステートレス JSON エンドポイント・仕様一覧</h2>
+        <div class="ai-endpoints-grid">
+          <a href="/api/roll?mode=2words_verb&count=3" target="_blank" rel="noopener" class="endpoint-link">
+            <code>GET /api/roll</code>
+            <span>ランダム組み合わせをJSONで取得（POST JSON対応）</span>
+          </a>
+          <a href="/api/categories" target="_blank" rel="noopener" class="endpoint-link">
+            <code>GET /api/categories</code>
+            <span>名詞30分野・動詞10分野のカテゴリ一覧</span>
+          </a>
+          <a href="/api/ai/words?kind=noun&category=tech&limit=20" target="_blank" rel="noopener" class="endpoint-link">
+            <code>GET /api/ai/words</code>
+            <span>内蔵1,570語の検索・閲覧</span>
+          </a>
+          <a href="/api/prompts?random=true&count=3" target="_blank" rel="noopener" class="endpoint-link">
+            <code>GET /api/prompts</code>
+            <span>発想の切り口ヒント20種</span>
+          </a>
+          <a href="/openapi.json" target="_blank" rel="noopener" class="endpoint-link">
+            <code>GET /openapi.json</code>
+            <span>OpenAPI 3.1.0（GPT Actions・AIツール読込用）</span>
+          </a>
+          <a href="/llms.txt" target="_blank" rel="noopener" class="endpoint-link">
+            <code>GET /llms.txt</code>
+            <span>LLM向けプレーンテキスト仕様</span>
+          </a>
+        </div>
+      </article>
     </section>
   </main>
 

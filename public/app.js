@@ -48,7 +48,8 @@ const els = {
   views: {
     ideate: document.getElementById('view-ideate'),
     database: document.getElementById('view-database'),
-    dictionary: document.getElementById('view-dictionary')
+    dictionary: document.getElementById('view-dictionary'),
+    ai: document.getElementById('view-ai')
   },
   modeBtns: document.querySelectorAll('[data-mode]'),
   toggleCrossCategory: document.getElementById('toggle-cross-category'),
@@ -118,6 +119,17 @@ const els = {
   dictTabBtns: document.querySelectorAll('[data-dict-kind]'),
   dictSearch: document.getElementById('dict-search'),
   dictCategoriesList: document.getElementById('dict-categories-list'),
+
+  aiMcpUrl: document.getElementById('ai-mcp-url'),
+  aiMcpConfig: document.getElementById('ai-mcp-config'),
+  btnCopyMcpUrl: document.getElementById('btn-copy-mcp-url'),
+  btnCopyMcpConfig: document.getElementById('btn-copy-mcp-config'),
+  aiRollMode: document.getElementById('ai-roll-mode'),
+  aiRollCount: document.getElementById('ai-roll-count'),
+  aiLockedWord: document.getElementById('ai-locked-word'),
+  btnAiRoll: document.getElementById('btn-ai-roll'),
+  btnCopyAiJson: document.getElementById('btn-copy-ai-json'),
+  aiJsonOutput: document.getElementById('ai-json-output'),
 
   editModal: document.getElementById('edit-modal'),
   editIdeaForm: document.getElementById('edit-idea-form'),
@@ -195,6 +207,8 @@ function switchView(target) {
     loadIdeas();
   } else if (target === 'dictionary') {
     renderDictionary();
+  } else if (target === 'ai') {
+    renderAiView();
   }
 }
 
@@ -1019,6 +1033,80 @@ els.dictCategoriesList.addEventListener('click', async (e) => {
   } catch (err) {
     showToast(err.message, true);
   }
+});
+
+// ============================================================================
+// AI / MCP View (Stateless JSON & Streamable HTTP MCP)
+// ============================================================================
+
+let aiInitialized = false;
+
+function getMcpEndpointUrl() {
+  return `${window.location.origin}/mcp`;
+}
+
+function getMcpConfigText() {
+  return JSON.stringify(
+    {
+      mcpServers: {
+        'kakeawase-idea': {
+          url: getMcpEndpointUrl()
+        }
+      }
+    },
+    null,
+    2
+  );
+}
+
+async function copyText(text, successMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(successMsg);
+  } catch {
+    showToast('コピーに失敗しました。手動で選択してコピーしてください', true);
+  }
+}
+
+async function runAiJsonRoll() {
+  const params = new URLSearchParams({
+    mode: els.aiRollMode.value,
+    count: els.aiRollCount.value,
+    crossCategory: 'true'
+  });
+  const locked = els.aiLockedWord.value.trim();
+  if (locked) params.set('lockedWord1', locked);
+
+  els.aiJsonOutput.textContent = '取得中...';
+  try {
+    const data = await apiFetch(`/api/roll?${params.toString()}`);
+    els.aiJsonOutput.textContent = JSON.stringify(data, null, 2);
+  } catch (err) {
+    els.aiJsonOutput.textContent = JSON.stringify({ error: err.message }, null, 2);
+  }
+}
+
+function renderAiView() {
+  els.aiMcpUrl.textContent = getMcpEndpointUrl();
+  els.aiMcpConfig.textContent = getMcpConfigText();
+  if (!aiInitialized) {
+    aiInitialized = true;
+    runAiJsonRoll();
+  }
+}
+
+els.btnCopyMcpUrl.addEventListener('click', () => {
+  copyText(getMcpEndpointUrl(), 'MCP エンドポイント URL をコピーしました');
+});
+
+els.btnCopyMcpConfig.addEventListener('click', () => {
+  copyText(getMcpConfigText(), 'MCP 設定 JSON をコピーしました');
+});
+
+els.btnAiRoll.addEventListener('click', runAiJsonRoll);
+
+els.btnCopyAiJson.addEventListener('click', () => {
+  copyText(els.aiJsonOutput.textContent, 'JSON 出力をコピーしました');
 });
 
 // ============================================================================
